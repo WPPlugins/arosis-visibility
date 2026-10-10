@@ -1,0 +1,454 @@
+<?php
+/**
+ * Talks to the AROSIS API: fetches Knowledge Base data and reports sync
+ * status back. This is the only class that makes outbound HTTP requests.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class AROSVI_Api_Client {
+
+	const OPTION_API_KEY      = 'arosis_api_key';
+	const OPTION_KB_CACHE     = 'arosis_kb_cache';
+	const OPTION_CONTENT_CACHE = 'arosis_content_cache';
+	const OPTION_LAST_SYNC    = 'arosis_last_sync';
+	const OPTION_LAST_CONTENT_SYNC = 'arosis_last_content_sync';
+	const OPTION_INACTIVE          = 'arosis_account_inactive';
+
+	public function __construct() {
+		add_action( 'wp_ajax_arosvi_test_connection', array( $this, 'ajax_test_connection' ) );
+		add_action( 'wp_ajax_arosvi_sync_now', array( $this, 'ajax_sync_now' ) );
+	}
+
+	public static function get_api_key() {
+		return trim( (string) get_option( self::OPTION_API_KEY, '' ) );
+	}
+
+	public static function get_cached_kb() {
+		$cache = get_option( self::OPTION_KB_CACHE, null );
+		return is_array( $cache ) ? $cache : null;
+	}
+
+	public static function get_last_sync() {
+		$last = get_option( self::OPTION_LAST_SYNC, null );
+		return is_array( $last ) ? $last : null;
+	}
+
+	public static function get_last_content_sync() {
+		$last = get_option( self::OPTION_LAST_CONTENT_SYNC, null );
+		return is_array( $last ) ? $last : null;
+	}
+
+	/**
+	 * Set when arosis reports the account has no active plan. While set, the
+	 * plugin publishes nothing (the caches are cleared) and shows a notice.
+	 *
+	 * @return array|null array( 'message' => string, 'reactivate_url' => string, 'time' => int ) or null.
+	 */
+	public static function get_inactive() {
+		$inactive = get_option( self::OPTION_INACTIVE, null );
+		return is_array( $inactive ) ? $inactive : null;
+	}
+
+	/**
+	 * True for arosis's "no active plan" response: HTTP 403 with
+	 * {"status":"inactive"}. Any other failure keeps the cache.
+	 */
+	public static function is_inactive_response( $code, $body ) {
+		return 403 === (int) $code && is_array( $body ) && isset( $body['status'] ) && 'inactive' === $body['status'];
+	}
+
+	/**
+	 * The account has no active plan: stop publishing. Removes the cached
+	 * Knowledge Base, content drafts and site-verification tag, so the schema,
+	 * llms.txt business block, FAQ shortcode and verification meta tag all
+	 * disappear on the next page load, instead of serving a stale copy.
+	 * Pages already published from drafts are the site owner's and stay.
+	 */
+	public static function mark_inactive( $body ) {
+		delete_option( self::OPTION_KB_CACHE );
+		delete_option( self::OPTION_CONTENT_CACHE );
+		if ( class_exists( 'AROSVI_Site_Verification' ) ) {
+			delete_option( AROSVI_Site_Verification::OPTION_TOKEN_CACHE );
+		}
+		$url = is_array( $body ) && ! empty( $body['reactivateUrl'] ) ? esc_url_raw( $body['reactivateUrl'] ) : 'https://arosis.ai/dashboard/billing';
+		update_option(
+			self::OPTION_INACTIVE,
+			array(
+				'message'        => __( 'Your arosis account has no active plan, so this plugin has stopped publishing your business details.', 'arosis-visibility' ),
+				'reactivate_url' => $url,
+				'time'           => time(),
+			),
+			false
+		);
+	}
+
+	public static function get_cached_content_drafts() {
+		$cache = get_option( self::OPTION_CONTENT_CACHE, null );
+		return is_array( $cache ) ? $cache : array();
+	}
+
+	/**
+	 * Fetches the Knowledge Base from AROSIS, caches it on success, and
+	 * reports the outcome back via the sync-status endpoint either way.
+	 * Never clears the existing cache on an ordinary failure — a stale cache
+	 * is better than no schema at all. The one exception is arosis saying the
+	 * account has no active plan (see mark_inactive()): then the plugin stops
+	 * publishing entirely.
+	 */
+	public function sync() {
+		// No request to arosis before an admin has consented (see AROSVI_Consent).
+		if ( ! AROSVI_Consent::has_consent() ) {
+			return;
+		}
+
+		$api_key = self::get_api_key();
+
+		if ( '' === $api_key ) {
+			$this->record_result( 'error', __( 'No API key configured.', 'arosis-visibility' ) );
+			return;
+		}
+
+		$response = wp_remote_get(
+			AROSIS_API_BASE_URL . '/knowledge-base',
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $api_key,
+					'Accept'        => 'application/json',
+				),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			$message = $response->get_error_message();
+			$this->record_result( 'error', $message );
+			$this->report_sync_status( 'error', $message );
+			return;
+		}
+
+		$code = wp_remote_retrieve_response_code( $response );
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( self::is_inactive_response( $code, $body ) ) {
+			self::mark_inactive( $body );
+			$inactive = self::get_inactive();
+			$this->record_result( 'inactive', $inactive['message'] );
+			return;
+		}
+
+		if ( 200 !== $code ) {
+			$message = is_array( $body ) && ! empty( $body['error'] )
+				? $body['error']
+				:
+					/* translators: %d: HTTP status code */
+					sprintf( __( 'arosis API returned status %d.', 'arosis-visibility' ), $code );
+			$this->record_result( 'error', $message );
+			$this->report_sync_status( 'error', $message );
+			return;
+		}
+
+		if ( ! is_array( $body ) ) {
+			$message = __( 'arosis API returned an unreadable response.', 'arosis-visibility' );
+			$this->record_result( 'error', $message );
+			$this->report_sync_status( 'error', $message );
+			return;
+		}
+
+		delete_option( self::OPTION_INACTIVE );
+		update_option( self::OPTION_KB_CACHE, $body, false );
+		$this->record_result( 'verified', '' );
+		$this->report_sync_status( 'verified', '' );
+
+		$this->sync_content_drafts( $api_key );
+
+		// Failures here don't affect the Knowledge Base sync result above,
+		// same reasoning as sync_content_drafts() — a missing/failed site
+		// verification check on a given day shouldn't be treated as a full
+		// sync failure, since the class itself already reports its own
+		// success/error back to AROSIS.
+		if ( class_exists( 'AROSVI_Site_Verification' ) ) {
+			( new AROSVI_Site_Verification() )->sync( $api_key );
+		}
+	}
+
+	/**
+	 * Fetches approved content drafts and hands them to AROSVI_Content_Drafts to
+	 * be created/updated as WordPress pages, then reports the outcome back.
+	 * Failures here don't affect the Knowledge Base sync result above — a
+	 * missing draft feed shouldn't be treated as a full sync failure. But
+	 * every outcome (including "nothing to do") is recorded to its own
+	 * OPTION_LAST_CONTENT_SYNC option and logged, so a silent failure here
+	 * can't hide behind the KB sync's already-recorded "verified" status.
+	 */
+	private function sync_content_drafts( $api_key ) {
+		$response = wp_remote_get(
+			AROSIS_API_BASE_URL . '/content-drafts',
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $api_key,
+					'Accept'        => 'application/json',
+				),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			$this->record_content_result( 'error', $response->get_error_message() );
+			return;
+		}
+
+		$code = wp_remote_retrieve_response_code( $response );
+		if ( 200 !== $code ) {
+			$message =
+				/* translators: %d: HTTP status code */
+				sprintf( __( 'arosis content-drafts API returned status %d.', 'arosis-visibility' ), $code );
+			$this->record_content_result( 'error', $message );
+			return;
+		}
+
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $body ) || ! isset( $body['drafts'] ) || ! is_array( $body['drafts'] ) ) {
+			$this->record_content_result( 'error', __( 'arosis content-drafts API returned an unreadable response.', 'arosis-visibility' ) );
+			return;
+		}
+
+		update_option( self::OPTION_CONTENT_CACHE, $body['drafts'], false );
+
+		if ( empty( $body['drafts'] ) ) {
+			$this->record_content_result( 'verified', __( 'No approved drafts to publish.', 'arosis-visibility' ) );
+			return;
+		}
+
+		if ( ! class_exists( 'AROSVI_Content_Drafts' ) ) {
+			$this->record_content_result( 'error', 'AROSVI_Content_Drafts class not loaded.' );
+			return;
+		}
+
+		$published = ( new AROSVI_Content_Drafts() )->publish_approved_drafts( $body['drafts'] );
+		$failed_count = count( $body['drafts'] ) - count( $published );
+
+		if ( $failed_count > 0 ) {
+			$this->record_content_result(
+				'error',
+				sprintf(
+					/* translators: 1: number of drafts that failed to publish, 2: total number of approved drafts */
+					__( '%1$d of %2$d draft(s) failed to publish as WordPress pages.', 'arosis-visibility' ),
+					$failed_count,
+					count( $body['drafts'] )
+				)
+			);
+		} else {
+			$this->record_content_result(
+				'verified',
+				sprintf(
+					/* translators: %d: number of drafts published */
+					__( 'Published %d draft(s) as WordPress pages.', 'arosis-visibility' ),
+					count( $published )
+				)
+			);
+		}
+
+		if ( ! empty( $published ) ) {
+			$this->report_content_drafts_status( $api_key, $published );
+		}
+	}
+
+	private function record_content_result( $status, $message ) {
+		if ( 'error' === $status ) {
+			error_log( sprintf( '[AROSIS] content-drafts sync error: %s', $message ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
+		update_option(
+			self::OPTION_LAST_CONTENT_SYNC,
+			array(
+				'status'  => $status,
+				'message' => $message,
+				'time'    => time(),
+			),
+			false
+		);
+	}
+
+	private function report_content_drafts_status( $api_key, $published ) {
+		wp_remote_post(
+			AROSIS_API_BASE_URL . '/content-drafts/sync-status',
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $api_key,
+					'Content-Type'  => 'application/json',
+				),
+				'timeout' => 10,
+				'body'    => wp_json_encode( array( 'published' => $published ) ),
+			)
+		);
+	}
+
+	/**
+	 * Verifies the API key works without touching the cache — used by the
+	 * "Test Connection" button so a bad key doesn't clobber good cached data.
+	 */
+	public function test_connection( $api_key ) {
+		$response = wp_remote_get(
+			AROSIS_API_BASE_URL . '/knowledge-base',
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $api_key,
+					'Accept'        => 'application/json',
+				),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return array(
+				'ok'      => false,
+				'message' => $response->get_error_message(),
+			);
+		}
+
+		$code = wp_remote_retrieve_response_code( $response );
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( 401 === $code ) {
+			return array(
+				'ok'      => false,
+				'message' => __( 'Invalid API key.', 'arosis-visibility' ),
+			);
+		}
+
+		if ( self::is_inactive_response( $code, $body ) ) {
+			return array(
+				'ok'      => false,
+				'message' => __( 'Connected, but your arosis account has no active plan, so nothing will be published. Start or reactivate a plan in your arosis dashboard.', 'arosis-visibility' ),
+			);
+		}
+
+		if ( 404 === $code ) {
+			return array(
+				'ok'      => true,
+				'message' => __( 'API key is valid, but no published Knowledge Base record exists yet. Publish one in the arosis dashboard first.', 'arosis-visibility' ),
+			);
+		}
+
+		if ( 200 !== $code ) {
+			$message = is_array( $body ) && ! empty( $body['error'] )
+				? $body['error']
+				:
+					/* translators: %d: HTTP status code */
+					sprintf( __( 'Unexpected response (status %d).', 'arosis-visibility' ), $code );
+			return array( 'ok' => false, 'message' => $message );
+		}
+
+		return array(
+			'ok'      => true,
+			'message' => __( 'Connection successful.', 'arosis-visibility' ),
+		);
+	}
+
+	private function report_sync_status( $status, $message ) {
+		$api_key = self::get_api_key();
+		if ( '' === $api_key ) {
+			return;
+		}
+
+		wp_remote_post(
+			AROSIS_API_BASE_URL . '/sync-status',
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $api_key,
+					'Content-Type'  => 'application/json',
+				),
+				'timeout' => 10,
+				'body'    => wp_json_encode(
+					array(
+						'status'  => $status,
+						'message' => $message ? $message : null,
+					)
+				),
+			)
+		);
+	}
+
+	private function record_result( $status, $message ) {
+		update_option(
+			self::OPTION_LAST_SYNC,
+			array(
+				'status'  => $status,
+				'message' => $message,
+				'time'    => time(),
+			),
+			false
+		);
+	}
+
+	public function ajax_test_connection() {
+		check_ajax_referer( 'arosvi_admin_action', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Not allowed.', 'arosis-visibility' ) ), 403 );
+		}
+
+		$api_key = isset( $_POST['api_key'] ) ? sanitize_text_field( wp_unslash( $_POST['api_key'] ) ) : '';
+		if ( '' === $api_key ) {
+			wp_send_json_error( array( 'message' => __( 'Enter an API key first.', 'arosis-visibility' ) ) );
+		}
+
+		$result = $this->test_connection( $api_key );
+
+		if ( $result['ok'] ) {
+			wp_send_json_success( array( 'message' => $result['message'] ) );
+		}
+
+		wp_send_json_error( array( 'message' => $result['message'] ) );
+	}
+
+	public function ajax_sync_now() {
+		check_ajax_referer( 'arosvi_admin_action', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Not allowed.', 'arosis-visibility' ) ), 403 );
+		}
+
+		if ( ! AROSVI_Consent::has_consent() ) {
+			wp_send_json_error( array( 'message' => __( 'Connect this site to arosis first.', 'arosis-visibility' ) ) );
+		}
+
+		$this->sync();
+		$last         = self::get_last_sync();
+		$last_content = self::get_last_content_sync();
+
+		if ( ! $last || 'verified' !== $last['status'] ) {
+			wp_send_json_error(
+				array(
+					'message' => $last && ! empty( $last['message'] )
+						? $last['message']
+						: __( 'Sync failed.', 'arosis-visibility' ),
+				)
+			);
+		}
+
+		// Knowledge Base sync succeeded. If the content-drafts sync ran and
+		// failed, that must also surface here — a KB-only "success" hid the
+		// original bug this fixes.
+		if ( $last_content && 'error' === $last_content['status'] ) {
+			wp_send_json_error(
+				array(
+					'message' => sprintf(
+						/* translators: %s: content-drafts sync error message */
+						__( 'Knowledge Base synced, but content drafts failed to publish: %s', 'arosis-visibility' ),
+						$last_content['message']
+					),
+				)
+			);
+		}
+
+		$message = __( 'Sync complete.', 'arosis-visibility' );
+		if ( $last_content && ! empty( $last_content['message'] ) ) {
+			$message .= ' ' . $last_content['message'];
+		}
+
+		wp_send_json_success( array( 'message' => $message ) );
+	}
+}
