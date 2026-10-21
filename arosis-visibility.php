@@ -3,7 +3,7 @@
  * Plugin Name: Arosis Visibility
  * Plugin URI: https://arosis.ai/setup-guide/wordpress
  * Description: Keeps your business information accurate and visible to AI search tools. Automatically syncs with your Arosis dashboard — no technical knowledge required.
- * Version: 1.1.3
+ * Version: 1.1.7
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Arosis
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AROSIS_VISIBILITY_VERSION', '1.1.3' );
+define( 'AROSIS_VISIBILITY_VERSION', '1.1.7' );
 define( 'AROSIS_VISIBILITY_FILE', __FILE__ );
 define( 'AROSIS_VISIBILITY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AROSIS_VISIBILITY_URL', plugin_dir_url( __FILE__ ) );
@@ -99,6 +99,7 @@ require_once AROSIS_VISIBILITY_DIR . 'includes/class-site-verification.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-remote-sync.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-content-blocks.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-content-drafts.php';
+require_once AROSIS_VISIBILITY_DIR . 'includes/class-page-schema.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-robots-txt.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-llms-txt.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-indexnow-key.php';
@@ -116,6 +117,8 @@ function arosis_visibility_init() {
 	new AROSVI_Site_Verification();
 	new AROSVI_Remote_Sync();
 	new AROSVI_Content_Blocks();
+	AROSVI_Content_Drafts::register_hooks();
+	new AROSVI_Page_Schema();
 	new AROSVI_Robots_Txt();
 	new AROSVI_Llms_Txt();
 	new AROSVI_IndexNow_Key();

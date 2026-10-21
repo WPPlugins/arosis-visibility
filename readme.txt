@@ -4,7 +4,7 @@ Tags: ai search, local business, schema, llms.txt, structured data
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.3
+Stable tag: 1.1.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -86,6 +86,20 @@ No. If the plugin detects another SEO plugin that already manages your business 
 
 == Changelog ==
 
+= 1.1.7 =
+* Fix: the status header now tells "no active plan" apart from "plan active, Knowledge Base not published yet" ("Connected — publish your Knowledge Base in arosis to go live"). A no-plan notice left over from before a plan started no longer sticks.
+
+= 1.1.6 =
+* New: pages created from approved arosis drafts carry their own structured data — FAQPage for the questions shown on the page and Service for the services it covers. It never repeats your business details; it points to the business block the plugin already prints. Output only on published pages, and dropped when the page also shows the arosis FAQ block (one FAQPage per page).
+* New: those pages get their meta description, unless another SEO plugin manages it.
+
+= 1.1.5 =
+* Fixed: pages created from approved arosis drafts now show formatted headings, lists and bold text instead of raw "##" and "**" markdown. The HTML comes from arosis and is sanitized with wp_kses_post().
+* Changed: the plugin now tells arosis whether each page is still a draft or published. arosis shows "Draft on your site" until you publish the page in WordPress, and only asks search engines to index it after it is live.
+
+= 1.1.4 =
+* Improved: the business address in your structured data is now split into street, city, region, postal code and country (schema.org PostalAddress) when your arosis Knowledge Base has them.
+
 = 1.1.3 =
 * Changed: activating the plugin no longer contacts arosis or schedules a sync. Syncing starts only after you click "Connect to arosis" (or "Start syncing with arosis" on a copy downloaded from your dashboard); the daily sync is scheduled then. Sites that were already connected keep syncing after the update (WordPress.org review).
 * New: a clear admin notice instead of an error when PHP or WordPress is older than the plugin supports.
@@ -109,6 +123,18 @@ No. If the plugin detects another SEO plugin that already manages your business 
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.7 =
+Clearer connection status when your Knowledge Base isn't published yet.
+
+= 1.1.6 =
+New pages from arosis get FAQ and service structured data and a meta description.
+
+= 1.1.5 =
+Draft pages are formatted correctly.
+
+= 1.1.4 =
+More complete address in your structured data.
 
 = 1.1.3 =
 Nothing is sent to arosis until you connect. Already-connected sites keep working.

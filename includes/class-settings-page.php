@@ -162,7 +162,8 @@ class AROSVI_Settings_Page {
 
 		$has_key       = '' !== $api_key;
 		$inactive      = AROSVI_Api_Client::get_inactive();
-		$connected     = $has_key && $last_sync && ( 'verified' === $last_sync['status'] || 'inactive' === $last_sync['status'] );
+		$unpublished   = ! $inactive && AROSVI_Api_Client::is_kb_unpublished();
+		$connected     = $has_key && ( $unpublished || ( $last_sync && ( 'verified' === $last_sync['status'] || 'inactive' === $last_sync['status'] ) ) );
 		$business_name = ( is_array( $kb ) && ! empty( $kb['name'] ) ) ? $kb['name'] : '';
 		$draft_count   = is_array( $drafts ) ? count( $drafts ) : 0;
 		$next_sync     = wp_next_scheduled( AROSIS_VISIBILITY_CRON_HOOK );
@@ -197,10 +198,12 @@ class AROSVI_Settings_Page {
 			<!-- Connection Status -->
 			<div class="arosvi-card">
 				<div class="arosvi-status">
-					<span class="arosvi-dot <?php echo ( $connected && ! $inactive ) ? 'arosvi-dot--on' : 'arosvi-dot--off'; ?>"></span>
+					<span class="arosvi-dot <?php echo ( $connected && ! $inactive && ! $unpublished ) ? 'arosvi-dot--on' : 'arosvi-dot--off'; ?>"></span>
 					<?php
 					if ( $inactive ) {
 						esc_html_e( 'Connected — no active plan, nothing is published', 'arosis-visibility' );
+					} elseif ( $has_key && $unpublished ) {
+						esc_html_e( 'Connected — publish your Knowledge Base in arosis to go live', 'arosis-visibility' );
 					} elseif ( $connected ) {
 						esc_html_e( 'Connected to arosis', 'arosis-visibility' );
 					} else {

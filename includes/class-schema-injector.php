@@ -127,10 +127,7 @@ class AROSVI_Schema_Injector {
 			$entity['email'] = $nap['email'];
 		}
 		if ( ! empty( $nap['address'] ) ) {
-			$entity['address'] = array(
-				'@type'           => 'PostalAddress',
-				'streetAddress'   => $nap['address'],
-			);
+			$entity['address'] = self::postal_address( $nap );
 		}
 		if ( $is_local && ! empty( $kb['hours'] ) ) {
 			$entity['openingHours'] = $kb['hours'];
@@ -140,6 +137,27 @@ class AROSVI_Schema_Injector {
 		}
 
 		return $entity;
+	}
+
+	/**
+	 * PostalAddress in discrete parts when arosis sends them (nap.postalAddress,
+	 * built from the Knowledge Base's structured address), otherwise the
+	 * single-line address as streetAddress.
+	 */
+	private static function postal_address( $nap ) {
+		$address = array(
+			'@type'         => 'PostalAddress',
+			'streetAddress' => $nap['address'],
+		);
+		if ( isset( $nap['postalAddress'] ) && is_array( $nap['postalAddress'] ) && ! empty( $nap['postalAddress']['streetAddress'] ) ) {
+			$address = array( '@type' => 'PostalAddress' );
+			foreach ( array( 'streetAddress', 'addressLocality', 'addressRegion', 'postalCode', 'addressCountry' ) as $key ) {
+				if ( isset( $nap['postalAddress'][ $key ] ) && is_string( $nap['postalAddress'][ $key ] ) && '' !== trim( $nap['postalAddress'][ $key ] ) ) {
+					$address[ $key ] = sanitize_text_field( $nap['postalAddress'][ $key ] );
+				}
+			}
+		}
+		return $address;
 	}
 
 	private function build_services( $kb ) {

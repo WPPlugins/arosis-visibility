@@ -42,21 +42,109 @@ class AROSVI_Content_Drafts {
 
 			$post_id = $this->upsert_page( $draft );
 			if ( $post_id ) {
-				$permalink = get_permalink( $post_id );
-				$published[] = array(
-					'draftId'         => $draft['id'],
-					'wordpressPostId' => (string) $post_id,
-					// get_permalink() returns false for an invalid post; send
-					// the key only when we actually have a URL rather than
-					// posting `false` and having the server treat it as one.
-					'url'             => is_string( $permalink ) ? $permalink : '',
-				);
+				$published[] = self::report_entry( $post_id, $draft['id'] );
 			} else {
 				error_log( sprintf( '[AROSIS] content draft %s failed to publish (wp_insert_post/wp_update_post error).', $draft['id'] ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			}
 		}
 
 		return $published;
+	}
+
+	/**
+	 * What arosis is told about one managed page. `postStatus` lets arosis
+	 * tell a WordPress draft ("Draft on your site") from a live page; arosis
+	 * also fetches the URL itself before calling a page published and before
+	 * asking any search engine to index it.
+	 *
+	 * @param int    $post_id  WordPress page id.
+	 * @param string $draft_id arosis draft id.
+	 * @return array
+	 */
+	public static function report_entry( $post_id, $draft_id ) {
+		$permalink = get_permalink( $post_id );
+		return array(
+			'draftId'         => (string) $draft_id,
+			'wordpressPostId' => (string) $post_id,
+			// get_permalink() returns false for an invalid post; send an
+			// empty string rather than `false`.
+			'url'             => is_string( $permalink ) ? $permalink : '',
+			'postStatus'      => (string) get_post_status( $post_id ),
+		);
+	}
+
+	/**
+	 * Every page this plugin created, with its current status, so the daily
+	 * sync corrects anything a missed status hook left behind.
+	 *
+	 * @return array
+	 */
+	public static function managed_entries() {
+		$query = new WP_Query(
+			array(
+				'post_type'      => 'page',
+				'post_status'    => 'any',
+				'meta_key'       => self::POSTMETA_DRAFT_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'posts_per_page' => 50,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+			)
+		);
+		$entries = array();
+		foreach ( $query->posts as $post_id ) {
+			$draft_id = get_post_meta( $post_id, self::POSTMETA_DRAFT_ID, true );
+			if ( '' !== $draft_id ) {
+				$entries[] = self::report_entry( (int) $post_id, $draft_id );
+			}
+		}
+		return $entries;
+	}
+
+	public static function register_hooks() {
+		add_action( 'transition_post_status', array( __CLASS__, 'on_transition_post_status' ), 10, 3 );
+	}
+
+	/**
+	 * When the owner publishes (or unpublishes) an arosis page in WordPress,
+	 * tell arosis right away instead of waiting for the daily sync.
+	 *
+	 * @param string  $new_status New status.
+	 * @param string  $old_status Old status.
+	 * @param WP_Post $post       The post.
+	 */
+	public static function on_transition_post_status( $new_status, $old_status, $post ) {
+		if ( $new_status === $old_status || ( 'publish' !== $new_status && 'publish' !== $old_status ) ) {
+			return;
+		}
+		if ( ! $post || 'page' !== $post->post_type ) {
+			return;
+		}
+		$draft_id = get_post_meta( $post->ID, self::POSTMETA_DRAFT_ID, true );
+		if ( '' === $draft_id || ! AROSVI_Consent::has_consent() ) {
+			return;
+		}
+		$api_key = AROSVI_Api_Client::get_api_key();
+		if ( '' === $api_key ) {
+			return;
+		}
+		AROSVI_Api_Client::report_content_drafts_status( $api_key, array( self::report_entry( $post->ID, $draft_id ) ) );
+	}
+
+	/**
+	 * The page HTML for a draft. arosis converts the markdown body to HTML
+	 * server-side and sends it as `content_html`; WordPress does not render
+	 * markdown, so writing `body` raw showed literal "##" and "**" on the page.
+	 * Always passed through wp_kses_post(). An older arosis server that sends
+	 * only `body` still works: it is sanitized and used as-is.
+	 *
+	 * @param array $draft Draft from the arosis API.
+	 * @return string
+	 */
+	public static function content_for( $draft ) {
+		if ( isset( $draft['content_html'] ) && is_string( $draft['content_html'] ) && '' !== trim( $draft['content_html'] ) ) {
+			return wp_kses_post( $draft['content_html'] );
+		}
+		return wp_kses_post( isset( $draft['body'] ) && is_string( $draft['body'] ) ? $draft['body'] : '' );
 	}
 
 	private function upsert_page( $draft ) {
@@ -68,7 +156,7 @@ class AROSVI_Content_Drafts {
 		// never go public without the owner explicitly clicking Publish.
 		$postarr = array(
 			'post_title'   => wp_strip_all_tags( $draft['title'] ),
-			'post_content' => $draft['body'],
+			'post_content' => self::content_for( $draft ),
 			'post_status'  => 'draft',
 			'post_type'    => 'page',
 		);
@@ -102,6 +190,12 @@ class AROSVI_Content_Drafts {
 
 		if ( ! empty( $draft['metaDescription'] ) ) {
 			update_post_meta( $post_id, '_arosis_meta_description', $draft['metaDescription'] );
+		}
+
+		// 1.1.6: per-page FAQPage + Service JSON-LD built by arosis (absent from
+		// older servers and v1 drafts). Validated before it is stored.
+		if ( class_exists( 'AROSVI_Page_Schema' ) ) {
+			AROSVI_Page_Schema::store( $post_id, isset( $draft['json_ld'] ) ? $draft['json_ld'] : null );
 		}
 
 		// Record the post's modified time as we leave it, so a later local edit
