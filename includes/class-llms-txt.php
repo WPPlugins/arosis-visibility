@@ -33,9 +33,10 @@ class AROSVI_Llms_Txt {
 			return;
 		}
 
-		$kb = AROSVI_Api_Client::get_cached_kb();
+		$kb = AROSVI_Api_Client::clean_kb( AROSVI_Api_Client::get_cached_kb() );
 
 		header( 'Content-Type: text/plain; charset=utf-8' );
+		header( 'X-Content-Type-Options: nosniff' );
 		echo $this->build_content( $kb ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		exit;
 	}

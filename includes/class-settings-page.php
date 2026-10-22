@@ -163,7 +163,7 @@ class AROSVI_Settings_Page {
 		$has_key       = '' !== $api_key;
 		$inactive      = AROSVI_Api_Client::get_inactive();
 		$unpublished   = ! $inactive && AROSVI_Api_Client::is_kb_unpublished();
-		$connected     = $has_key && ( $unpublished || ( $last_sync && ( 'verified' === $last_sync['status'] || 'inactive' === $last_sync['status'] ) ) );
+		$connected     = $has_key && ( $unpublished || ( $last_sync && ( 'verified' === $last_sync['status'] || 'inactive' === $last_sync['status'] || 'paused' === $last_sync['status'] ) ) );
 		$business_name = ( is_array( $kb ) && ! empty( $kb['name'] ) ) ? $kb['name'] : '';
 		$draft_count   = is_array( $drafts ) ? count( $drafts ) : 0;
 		$next_sync     = wp_next_scheduled( AROSIS_VISIBILITY_CRON_HOOK );
@@ -277,7 +277,7 @@ class AROSVI_Settings_Page {
 				<form method="post" action="options.php">
 					<?php settings_fields( 'arosis_visibility' ); ?>
 					<details class="arosvi-field">
-						<summary><?php esc_html_e( 'Have an API key instead? (for developers)', 'arosis-visibility' ); ?></summary>
+						<summary><?php esc_html_e( 'Have an older arosis API key? (legacy)', 'arosis-visibility' ); ?></summary>
 					<div class="arosvi-field">
 						<input
 							type="password"
@@ -294,7 +294,7 @@ class AROSVI_Settings_Page {
 						</button>
 					</div>
 					<p class="arosvi-helper">
-						<?php esc_html_e( 'Find your API key in your arosis dashboard under Website → For developers.', 'arosis-visibility' ); ?>
+						<?php esc_html_e( 'Only for sites set up with an older arosis key. New sites use Connect to arosis above.', 'arosis-visibility' ); ?>
 					</p>
 					</details>
 
@@ -392,9 +392,13 @@ class AROSVI_Settings_Page {
 					<dd>
 						<?php
 						if ( $last_sync && ! empty( $last_sync['time'] ) ) {
-							$status_txt = 'verified' === $last_sync['status']
-								? __( 'success', 'arosis-visibility' )
-								: __( 'failed', 'arosis-visibility' );
+							if ( 'verified' === $last_sync['status'] ) {
+								$status_txt = __( 'success', 'arosis-visibility' );
+							} elseif ( 'paused' === $last_sync['status'] ) {
+								$status_txt = __( 'paused', 'arosis-visibility' );
+							} else {
+								$status_txt = __( 'failed', 'arosis-visibility' );
+							}
 							echo esc_html( gmdate( 'M j, Y H:i', $last_sync['time'] ) . ' UTC — ' . $status_txt );
 							if ( ! empty( $last_sync['message'] ) ) {
 								echo '<br><em>' . esc_html( $last_sync['message'] ) . '</em>';

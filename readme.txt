@@ -4,7 +4,7 @@ Tags: ai search, local business, schema, llms.txt, structured data
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.7
+Stable tag: 1.1.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -86,6 +86,15 @@ No. If the plugin detects another SEO plugin that already manages your business 
 
 == Changelog ==
 
+= 1.1.8 =
+* Security: business details are printed as plain text in the structured data block, and the block is encoded so no value can end the script tag. Older cached copies are cleaned on output too.
+* Security: the site-verification tag is only ever a Google site-verification tag with a Google-shaped token.
+* Security: the "reactivate" link in the no-plan notice only ever points to arosis.ai.
+* Security: a non-https API address baked into the plugin is ignored in favour of the default.
+* New: if arosis pauses updates, the plugin keeps your current output and changes nothing until updates resume.
+* New: a dismissible notice for administrators when the site's PHP version may be affected by the PHP2Shell security issue.
+* /llms.txt is served with X-Content-Type-Options: nosniff.
+
 = 1.1.7 =
 * Fix: the status header now tells "no active plan" apart from "plan active, Knowledge Base not published yet" ("Connected — publish your Knowledge Base in arosis to go live"). A no-plan notice left over from before a plan started no longer sticks.
 
@@ -123,6 +132,9 @@ No. If the plugin detects another SEO plugin that already manages your business 
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.8 =
+Security hardening. Recommended for all sites.
 
 = 1.1.7 =
 Clearer connection status when your Knowledge Base isn't published yet.

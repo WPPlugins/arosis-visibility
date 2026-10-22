@@ -20,9 +20,24 @@ class AROSVI_Site_Verification {
 		add_action( 'wp_head', array( $this, 'output_meta_tag' ) );
 	}
 
+	/**
+	 * Only a Google site-verification tag with a token shaped like Google's
+	 * (1.1.8). Anything else from the API, or in an older cache, is ignored, so
+	 * arosis can never be used to verify the site for some other account or tool.
+	 *
+	 * @param mixed $meta_name Meta name.
+	 * @param mixed $token     Token.
+	 * @return bool
+	 */
+	public static function is_valid( $meta_name, $token ) {
+		return 'google-site-verification' === $meta_name
+			&& is_string( $token )
+			&& 1 === preg_match( '/^[A-Za-z0-9_-]{20,100}$/', $token );
+	}
+
 	public function output_meta_tag() {
 		$cache = get_option( self::OPTION_TOKEN_CACHE, null );
-		if ( ! is_array( $cache ) || empty( $cache['token'] ) || empty( $cache['metaName'] ) ) {
+		if ( ! is_array( $cache ) || ! isset( $cache['token'], $cache['metaName'] ) || ! self::is_valid( $cache['metaName'], $cache['token'] ) ) {
 			return;
 		}
 
@@ -80,11 +95,18 @@ class AROSVI_Site_Verification {
 			return;
 		}
 
+		$meta_name = isset( $body['metaName'] ) ? $body['metaName'] : 'google-site-verification';
+		if ( ! self::is_valid( $meta_name, $body['token'] ) ) {
+			delete_option( self::OPTION_TOKEN_CACHE );
+			$this->report_status( $api_key, 'error', __( 'arosis sent a site-verification tag this plugin does not accept.', 'arosis-visibility' ) );
+			return;
+		}
+
 		update_option(
 			self::OPTION_TOKEN_CACHE,
 			array(
 				'token'    => $body['token'],
-				'metaName' => isset( $body['metaName'] ) ? $body['metaName'] : 'google-site-verification',
+				'metaName' => $meta_name,
 			),
 			false
 		);

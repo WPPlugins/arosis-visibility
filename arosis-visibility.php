@@ -3,7 +3,7 @@
  * Plugin Name: Arosis Visibility
  * Plugin URI: https://arosis.ai/setup-guide/wordpress
  * Description: Keeps your business information accurate and visible to AI search tools. Automatically syncs with your Arosis dashboard — no technical knowledge required.
- * Version: 1.1.7
+ * Version: 1.1.8
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Arosis
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AROSIS_VISIBILITY_VERSION', '1.1.7' );
+define( 'AROSIS_VISIBILITY_VERSION', '1.1.8' );
 define( 'AROSIS_VISIBILITY_FILE', __FILE__ );
 define( 'AROSIS_VISIBILITY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AROSIS_VISIBILITY_URL', plugin_dir_url( __FILE__ ) );
@@ -81,7 +81,8 @@ define( 'AROSIS_API_BASE_URL_DEFAULT', 'https://arosis.ai/api/v1/wp' );
 if ( ! defined( 'AROSIS_API_BASE_URL' ) ) {
 	if ( defined( 'AROSIS_DEV_MODE' ) && AROSIS_DEV_MODE ) {
 		define( 'AROSIS_API_BASE_URL', 'http://localhost:3000/api/v1/wp' );
-	} elseif ( defined( 'AROSIS_BAKED_API_BASE_URL' ) && '' !== AROSIS_BAKED_API_BASE_URL ) {
+	} elseif ( defined( 'AROSIS_BAKED_API_BASE_URL' ) && 0 === strpos( (string) AROSIS_BAKED_API_BASE_URL, 'https://' ) ) {
+		// 1.1.8: a baked URL must be https; anything else falls to the default.
 		define( 'AROSIS_API_BASE_URL', untrailingslashit( AROSIS_BAKED_API_BASE_URL ) );
 	} else {
 		define( 'AROSIS_API_BASE_URL', AROSIS_API_BASE_URL_DEFAULT );
@@ -103,6 +104,7 @@ require_once AROSIS_VISIBILITY_DIR . 'includes/class-page-schema.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-robots-txt.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-llms-txt.php';
 require_once AROSIS_VISIBILITY_DIR . 'includes/class-indexnow-key.php';
+require_once AROSIS_VISIBILITY_DIR . 'includes/class-php-notice.php';
 
 /**
  * Boots all plugin components. Each class wires its own hooks in its
@@ -122,6 +124,7 @@ function arosis_visibility_init() {
 	new AROSVI_Robots_Txt();
 	new AROSVI_Llms_Txt();
 	new AROSVI_IndexNow_Key();
+	new AROSVI_Php_Notice();
 }
 add_action( 'plugins_loaded', 'arosis_visibility_init' );
 

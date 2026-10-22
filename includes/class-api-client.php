@@ -79,6 +79,52 @@ class AROSVI_Api_Client {
 		}
 	}
 
+	/**
+	 * True for arosis's fleet pause: HTTP 503 with {"status":"paused"}. The
+	 * plugin keeps serving its cached output and writes nothing (1.1.8).
+	 */
+	public static function is_paused_response( $code, $body ) {
+		return 503 === (int) $code && is_array( $body ) && isset( $body['status'] ) && 'paused' === $body['status'];
+	}
+
+	/**
+	 * Only an https://arosis.ai link may appear in the no-plan notice.
+	 *
+	 * @param mixed $url URL from the API.
+	 * @return string
+	 */
+	public static function safe_reactivate_url( $url ) {
+		$fallback = 'https://arosis.ai/dashboard/billing';
+		if ( ! is_string( $url ) || '' === $url ) {
+			return $fallback;
+		}
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) || 'https' !== $parts['scheme'] || 'arosis.ai' !== strtolower( $parts['host'] ) || isset( $parts['user'] ) || isset( $parts['port'] ) ) {
+			return $fallback;
+		}
+		return esc_url_raw( $url );
+	}
+
+	/**
+	 * Every string in a Knowledge Base payload as plain text
+	 * (sanitize_text_field). Arrays are walked; numbers, booleans and null kept.
+	 *
+	 * @param mixed $value Decoded JSON.
+	 * @return mixed
+	 */
+	public static function clean_kb( $value ) {
+		if ( is_string( $value ) ) {
+			return sanitize_text_field( $value );
+		}
+		if ( is_array( $value ) ) {
+			return array_map( array( __CLASS__, 'clean_kb' ), $value );
+		}
+		if ( is_int( $value ) || is_float( $value ) || is_bool( $value ) ) {
+			return $value;
+		}
+		return null;
+	}
+
 	public static function is_inactive_response( $code, $body ) {
 		return 403 === (int) $code && is_array( $body ) && isset( $body['status'] ) && 'inactive' === $body['status'];
 	}
@@ -97,7 +143,7 @@ class AROSVI_Api_Client {
 		if ( class_exists( 'AROSVI_Site_Verification' ) ) {
 			delete_option( AROSVI_Site_Verification::OPTION_TOKEN_CACHE );
 		}
-		$url = is_array( $body ) && ! empty( $body['reactivateUrl'] ) ? esc_url_raw( $body['reactivateUrl'] ) : 'https://arosis.ai/dashboard/billing';
+		$url = self::safe_reactivate_url( is_array( $body ) && isset( $body['reactivateUrl'] ) ? $body['reactivateUrl'] : '' );
 		update_option(
 			self::OPTION_INACTIVE,
 			array(
@@ -156,6 +202,12 @@ class AROSVI_Api_Client {
 		$code = wp_remote_retrieve_response_code( $response );
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 
+		// Fleet pause: keep every cached output, write nothing, report nothing.
+		if ( self::is_paused_response( $code, $body ) ) {
+			$this->record_result( 'paused', __( 'arosis has paused updates. Your site keeps its current output.', 'arosis-visibility' ) );
+			return;
+		}
+
 		if ( self::is_inactive_response( $code, $body ) ) {
 			self::mark_inactive( $body );
 			$inactive = self::get_inactive();
@@ -187,7 +239,7 @@ class AROSVI_Api_Client {
 		}
 
 		self::set_account_state( 'ok' );
-		update_option( self::OPTION_KB_CACHE, $body, false );
+		update_option( self::OPTION_KB_CACHE, self::clean_kb( $body ), false );
 		$this->record_result( 'verified', '' );
 		$this->report_sync_status( 'verified', '' );
 

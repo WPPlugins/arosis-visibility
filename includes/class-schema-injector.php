@@ -76,7 +76,8 @@ class AROSVI_Schema_Injector {
 			return;
 		}
 
-		$kb = AROSVI_Api_Client::get_cached_kb();
+		// Plain text again at output: a cache written by 1.1.7 or earlier was stored raw.
+		$kb = AROSVI_Api_Client::clean_kb( AROSVI_Api_Client::get_cached_kb() );
 		if ( ! $kb || empty( $kb['name'] ) ) {
 			return;
 		}
@@ -99,7 +100,18 @@ class AROSVI_Schema_Injector {
 		);
 
 		echo "\n<!-- AROSIS Visibility: Knowledge Base schema -->\n";
-		echo '<script type="application/ld+json">' . wp_json_encode( $document, JSON_UNESCAPED_SLASHES ) . "</script>\n";
+		echo '<script type="application/ld+json">' . self::encode( $document ) . "</script>\n";
+	}
+
+	/**
+	 * JSON for inside <script>: "<", ">" and "&" are \u-escaped, so no value
+	 * can close the script element.
+	 *
+	 * @param array $document JSON-LD document.
+	 * @return string
+	 */
+	public static function encode( $document ) {
+		return (string) wp_json_encode( $document, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP );
 	}
 
 	private function build_organization( $kb ) {

@@ -206,7 +206,7 @@ class AROSVI_Page_Schema {
 			return;
 		}
 		echo "\n<!-- AROSIS Visibility: page schema -->\n";
-		echo '<script type="application/ld+json">' . wp_json_encode( $doc, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG ) . "</script>\n";
+		echo '<script type="application/ld+json">' . wp_json_encode( $doc, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ) . "</script>\n";
 	}
 
 	/**
