@@ -1,9 +1,15 @@
 <?php
 /**
- * Outputs JSON-LD (Organization, LocalBusiness, Service, FAQPage) into
- * wp_head from the cached Knowledge Base data. Reads only from the cache —
- * never makes a live API call on page load, to avoid slowing down every
- * page render.
+ * Knowledge Base JSON-LD (Organization / LocalBusiness, Service, FAQPage) from
+ * the cached Knowledge Base data. Reads only from the cache, never a live API
+ * call on page load.
+ *
+ * Modes (get_status()['mode'], reported to arosis on every sync):
+ *   standalone        no SEO plugin: our own <script> in wp_head (unchanged);
+ *   merged:<plugin>   Yoast / Rank Math / AIOSEO: merged into that plugin's
+ *                     graph through its filter (AROSVI_Schema_Merge), one graph;
+ *   paused:schemapro  Schema Pro: no shared graph to merge into, nothing printed;
+ *   disabled          turned off in the plugin settings.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -17,19 +23,12 @@ class AROSVI_Schema_Injector {
 	// know they have conflicting schema from a source we don't auto-detect.
 	const OPTION_ENABLED = 'arosis_schema_enabled';
 
-	// SEO plugins that already emit Organization/LocalBusiness JSON-LD. When one
-	// is active we skip our own business-entity schema to avoid duplicate,
-	// conflicting entities on the page. Detected via a class/constant that loads
-	// on the front end (is_plugin_active() is admin-only). Label is user-facing.
-	const CONFLICTING_PLUGINS = array(
-		'WPSEO_VERSION'         => 'Yoast SEO',      // constant
-		'RankMath'              => 'Rank Math SEO',  // class
-		'AIOSEO_VERSION'        => 'All in One SEO', // constant
-		'BSF_AIOSRS_PRO_VER'    => 'Schema Pro',     // constant
-	);
-
 	public function __construct() {
 		add_action( 'wp_head', array( $this, 'output_schema' ) );
+		// Merge filters: each only acts when that plugin is the detected one.
+		add_filter( 'wpseo_schema_graph', array( $this, 'merge_yoast' ), 99, 2 );
+		add_filter( 'rank_math/json_ld', array( $this, 'merge_rankmath' ), 99999, 2 );
+		add_filter( 'aioseo_schema_output', array( $this, 'merge_aioseo' ), 99 );
 	}
 
 	/**
@@ -40,58 +39,104 @@ class AROSVI_Schema_Injector {
 	}
 
 	/**
-	 * Detects an active SEO plugin that already manages business schema. Returns
-	 * its user-facing label, or null if none detected.
+	 * The active SEO plugin's user-facing label (any we know of), or null.
 	 */
 	public static function detect_conflicting_plugin() {
-		foreach ( self::CONFLICTING_PLUGINS as $symbol => $label ) {
-			if ( defined( $symbol ) || class_exists( $symbol ) ) {
-				return $label;
-			}
-		}
-		return null;
+		$found = AROSVI_Schema_Merge::detect();
+		return $found ? $found[1] : null;
 	}
 
 	/**
-	 * Resolves the current injection state for both the wp_head output and the
-	 * settings-page status row. Returns [ 'active' => bool, 'reason' => string,
-	 * 'plugin' => string|null ].
+	 * The current mode, for wp_head, the merge filters, the settings page and
+	 * the sync report: [ 'active' => bool, 'reason' => 'active'|'merged'|
+	 * 'paused'|'disabled', 'plugin' => label|null, 'mode' => string ].
+	 * `active` = our schema is on the page (standalone or merged).
 	 */
 	public static function get_status() {
 		if ( ! self::is_manually_enabled() ) {
-			return array( 'active' => false, 'reason' => 'disabled', 'plugin' => null );
+			return array( 'active' => false, 'reason' => 'disabled', 'plugin' => null, 'mode' => 'disabled' );
 		}
-		$conflict = self::detect_conflicting_plugin();
-		if ( $conflict ) {
-			return array( 'active' => false, 'reason' => 'conflict', 'plugin' => $conflict );
+		$found = AROSVI_Schema_Merge::detect();
+		if ( ! $found ) {
+			return array( 'active' => true, 'reason' => 'active', 'plugin' => null, 'mode' => 'standalone' );
 		}
-		return array( 'active' => true, 'reason' => 'active', 'plugin' => null );
+		list( $key, $label, $mergeable ) = $found;
+		return $mergeable
+			? array( 'active' => true, 'reason' => 'merged', 'plugin' => $label, 'mode' => 'merged:' . $key )
+			: array( 'active' => false, 'reason' => 'paused', 'plugin' => $label, 'mode' => 'paused:' . $key );
 	}
 
-	public function output_schema() {
-		// Skip injection when manually disabled or when a known SEO plugin is
-		// already outputting business schema — two LocalBusiness/Organization
-		// entities on one page cause Rich Results warnings and confuse AI crawlers.
-		if ( ! self::get_status()['active'] ) {
-			return;
-		}
-
+	/** Our nodes for the current page, or null when there is nothing to add. */
+	public static function kb_nodes() {
 		// Plain text again at output: a cache written by 1.1.7 or earlier was stored raw.
 		$kb = AROSVI_Api_Client::clean_kb( AROSVI_Api_Client::get_cached_kb() );
 		if ( ! $kb || empty( $kb['name'] ) ) {
+			return null;
+		}
+		return array(
+			'business' => self::build_organization( $kb ),
+			'services' => self::build_services( $kb ),
+			'faq'      => self::maybe_build_faq( $kb ),
+		);
+	}
+
+	/**
+	 * Merges into the detected plugin's graph; any other plugin's call, or no
+	 * Knowledge Base, returns the graph untouched.
+	 *
+	 * @param array  $graph  Graph nodes.
+	 * @param string $plugin Key of the plugin whose filter is calling.
+	 * @return array
+	 */
+	private static function merge_for( $graph, $plugin ) {
+		if ( ! is_array( $graph ) || 'merged:' . $plugin !== self::get_status()['mode'] ) {
+			return $graph;
+		}
+		$ours = self::kb_nodes();
+		if ( ! $ours ) {
+			return $graph;
+		}
+		$page = AROSVI_Page_Schema::stored_for_current_page();
+		return AROSVI_Schema_Merge::merge(
+			$graph,
+			$ours,
+			$page,
+			array(
+				'default_id' => home_url( '/#organization' ),
+				'url'        => $page ? (string) get_permalink( get_queried_object() ) : '',
+			)
+		);
+	}
+
+	/** Yoast SEO: `wpseo_schema_graph` (the list of graph nodes). */
+	public function merge_yoast( $graph, $context = null ) {
+		return self::merge_for( $graph, 'yoast' );
+	}
+
+	/** Rank Math: `rank_math/json_ld` (entities keyed by name). */
+	public function merge_rankmath( $data, $jsonld = null ) {
+		return self::merge_for( $data, 'rankmath' );
+	}
+
+	/** All in One SEO: `aioseo_schema_output` (the list of graph nodes). */
+	public function merge_aioseo( $graphs ) {
+		return self::merge_for( $graphs, 'aioseo' );
+	}
+
+	public function output_schema() {
+		// Standalone only: merged mode prints through the SEO plugin's own
+		// graph (one graph per page), paused and disabled print nothing.
+		if ( 'standalone' !== self::get_status()['mode'] ) {
+			return;
+		}
+		$ours = self::kb_nodes();
+		if ( ! $ours ) {
 			return;
 		}
 
-		$graph = array();
-		$graph[] = $this->build_organization( $kb );
-
-		foreach ( $this->build_services( $kb ) as $service ) {
-			$graph[] = $service;
-		}
-
-		$faq_schema = $this->maybe_build_faq( $kb );
-		if ( $faq_schema ) {
-			$graph[] = $faq_schema;
+		$graph = array_merge( array( $ours['business'] ), $ours['services'] );
+		if ( $ours['faq'] ) {
+			$graph[] = $ours['faq'];
 		}
 
 		$document = array(
@@ -114,7 +159,7 @@ class AROSVI_Schema_Injector {
 		return (string) wp_json_encode( $document, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP );
 	}
 
-	private function build_organization( $kb ) {
+	public static function build_organization( $kb ) {
 		$nap = isset( $kb['nap'] ) && is_array( $kb['nap'] ) ? $kb['nap'] : array();
 
 		// LocalBusiness requires an address; without one the business is
@@ -172,7 +217,7 @@ class AROSVI_Schema_Injector {
 		return $address;
 	}
 
-	private function build_services( $kb ) {
+	public static function build_services( $kb ) {
 		if ( empty( $kb['services'] ) || ! is_array( $kb['services'] ) ) {
 			return array();
 		}
@@ -264,7 +309,7 @@ class AROSVI_Schema_Injector {
 	 * content that isn't visible to human visitors would be cloaking, which
 	 * AROSIS's own GEO policy explicitly prohibits.
 	 */
-	private function maybe_build_faq( $kb ) {
+	public static function maybe_build_faq( $kb ) {
 		if ( empty( $kb['faq'] ) || ! is_array( $kb['faq'] ) ) {
 			return null;
 		}

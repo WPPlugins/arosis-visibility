@@ -169,6 +169,25 @@ class AROSVI_Page_Schema {
 		return trim( (string) preg_replace( '/\s+/u', ' ', $lower ) );
 	}
 
+	/**
+	 * The stored per-page document for the page being viewed (a published page
+	 * created from an approved arosis draft), or null.
+	 *
+	 * @return array|null
+	 */
+	public static function stored_for_current_page() {
+		if ( ! is_singular( 'page' ) ) {
+			return null;
+		}
+		$post = get_queried_object();
+		if ( ! $post || 'publish' !== get_post_status( $post ) || '' === get_post_meta( $post->ID, AROSVI_Content_Drafts::POSTMETA_DRAFT_ID, true ) ) {
+			return null;
+		}
+		$raw    = get_post_meta( $post->ID, self::POSTMETA_JSON_LD, true );
+		$stored = '' !== $raw ? json_decode( $raw, true ) : null;
+		return is_array( $stored ) ? $stored : null;
+	}
+
 	public function output() {
 		if ( ! is_singular( 'page' ) ) {
 			return;
@@ -187,6 +206,11 @@ class AROSVI_Page_Schema {
 		$meta = get_post_meta( $post->ID, self::POSTMETA_META, true );
 		if ( '' !== $meta && null === AROSVI_Schema_Injector::detect_conflicting_plugin() ) {
 			echo '<meta name="description" content="' . esc_attr( wp_strip_all_tags( $meta ) ) . '" />' . "\n";
+		}
+
+		// Merged mode: these nodes are already in the SEO plugin's graph.
+		if ( 0 === strpos( $status['mode'], 'merged:' ) ) {
+			return;
 		}
 
 		$raw    = get_post_meta( $post->ID, self::POSTMETA_JSON_LD, true );

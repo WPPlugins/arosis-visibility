@@ -4,19 +4,21 @@ Tags: ai search, local business, schema, llms.txt, structured data
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.8
+Stable tag: 1.1.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
-Official companion plugin for the arosis service: syncs your business's structured data, FAQ and details from your arosis account.
+arosis — AI visibility software for local businesses
 
 == Description ==
 
-Arosis Visibility is the official companion plugin for the [arosis](https://arosis.ai) service. It syncs your business's structured data (JSON-LD), FAQ and business details (name, address, phone, hours, services) from your arosis account to your WordPress site. It is not a generic llms.txt generator: everything it publishes comes from the business record you manage in arosis, and it does nothing without a connected arosis account.
+Arosis Visibility is the official companion plugin for [arosis](https://arosis.ai), AI visibility software for local businesses. It syncs your business's structured data (JSON-LD), FAQ and business details (name, address, phone, hours, services) from your arosis account to your WordPress site. It is not a generic llms.txt generator: everything it publishes comes from the business record you manage in arosis, and it does nothing without a connected arosis account.
 
 Setup guide: https://arosis.ai/setup-guide/wordpress
 
-arosis helps local businesses get recommended by AI assistants such as ChatGPT, Claude, Gemini and Perplexity. The plugin itself is free, but it requires an arosis account on a paid plan. Every plan starts with a 14-day trial (card required). The AI visibility audit at arosis.ai stays free.
+arosis checks whether six AI engines name your business: ChatGPT, Google AI Overviews, Google AI Mode, Perplexity, Claude and Grok. The plugin itself is free, but it requires an arosis account on a paid plan. Every plan starts with a 7-day trial, card required. The AI visibility audit at arosis.ai stays free.
+
+arosis (arosis.ai) is not affiliated with Ariso (ariso.ai) or with food or fintech companies named Arosis.
 
 Once connected, it keeps the business details on your site accurate and machine-readable, and stays in sync with your arosis account automatically.
 
@@ -30,7 +32,7 @@ Features:
 * Automatic daily sync, plus an on-demand "Sync Now"
 * Keeps working from your last synced details if arosis is briefly unreachable
 * Stops publishing your business details if your arosis plan ends, and tells you why
-* Steps aside automatically if another SEO plugin already outputs your business schema
+* Works with Yoast SEO, Rank Math and All in One SEO: your business details are added to their structured data, so the page has one set
 
 == External services ==
 
@@ -61,7 +63,7 @@ Prefer not to do it yourself? From your arosis dashboard you can email setup ins
 
 = Do I need an arosis account? =
 
-Yes, on a paid plan. The plugin publishes the business details you manage in arosis. Every plan starts with a 14-day trial (card required). The AI visibility audit at https://arosis.ai is free and needs no plan.
+Yes, on a paid plan. The plugin publishes the business details you manage in arosis. Every plan starts with a 7-day trial, card required. The AI visibility audit at https://arosis.ai is free and needs no plan.
 
 = What happens if my arosis account ends? =
 
@@ -77,7 +79,7 @@ The plugin keeps serving the last details it successfully synced.
 
 = I already use another SEO plugin. Will this conflict? =
 
-No. If the plugin detects another SEO plugin that already manages your business details, it steps aside to avoid conflicts. You can also turn schema output off yourself in Settings → Arosis Visibility.
+No. With Yoast SEO, Rank Math or All in One SEO active, your business details, services and FAQ are added to that plugin's own structured data, so each page has one set of business details and at most one FAQ. With Schema Pro, which has no shared graph to add to, the plugin pauses its schema and says so in Settings → Arosis Visibility and in your arosis dashboard. You can also turn schema output off yourself in Settings → Arosis Visibility.
 
 == Screenshots ==
 
@@ -85,6 +87,13 @@ No. If the plugin detects another SEO plugin that already manages your business 
 2. The "Connect to arosis" confirmation.
 
 == Changelog ==
+
+= 1.1.9 =
+* New: with Yoast SEO, Rank Math or All in One SEO active, your Knowledge Base business details, services and FAQ are merged into that plugin's structured data instead of being left out. One graph per page, one business entry (the SEO plugin's, filled in from your Knowledge Base), and no second FAQ where the SEO plugin already prints one.
+* New: pages created from approved arosis drafts join the same graph.
+* Schema Pro: structured data stays paused (Schema Pro has no shared graph to add to), and the settings page says so.
+* The plugin tells arosis which mode it is in, so your dashboard shows exactly what is on your site.
+* No SEO plugin: output is unchanged.
 
 = 1.1.8 =
 * Security: business details are printed as plain text in the structured data block, and the block is encoded so no value can end the script tag. Older cached copies are cleaned on output too.
@@ -132,6 +141,9 @@ No. If the plugin detects another SEO plugin that already manages your business 
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.9 =
+Your business details now reach your site's structured data when Yoast SEO, Rank Math or All in One SEO is active.
 
 = 1.1.8 =
 Security hardening. Recommended for all sites.

@@ -459,8 +459,11 @@ class AROSVI_Api_Client {
 				'timeout' => 10,
 				'body'    => wp_json_encode(
 					array(
-						'status'  => $status,
-						'message' => $message ? $message : null,
+						'status'         => $status,
+						'message'        => $message ? $message : null,
+						// 1.1.9: how the schema reaches the page (standalone / merged:<plugin> / paused:<plugin> / disabled).
+						'schema_mode'    => AROSVI_Schema_Injector::get_status()['mode'],
+						'plugin_version' => AROSIS_VISIBILITY_VERSION,
 					)
 				),
 			)

@@ -327,13 +327,20 @@ class AROSVI_Settings_Page {
 				<p class="arosvi-card__hint"><?php esc_html_e( 'What arosis is doing on this site right now.', 'arosis-visibility' ); ?></p>
 				<div class="arosvi-features">
 					<?php
-					if ( 'conflict' === $schema_status['reason'] ) {
+					if ( 'merged' === $schema_status['reason'] ) {
 						$schema_desc  = sprintf(
 							/* translators: %s: name of the detected SEO plugin */
-							__( '%s detected — disabled to avoid conflicting business details. Contact support to switch.', 'arosis-visibility' ),
+							__( 'Added to %s\'s structured data: your business details, services and FAQ go into its schema, so the page has one set of business details.', 'arosis-visibility' ),
 							$schema_status['plugin']
 						);
-						$schema_badge = $this->badge( 'pending', __( 'Disabled — conflict', 'arosis-visibility' ) );
+						$schema_badge = $this->badge( 'on', __( 'Active — merged', 'arosis-visibility' ) );
+					} elseif ( 'paused' === $schema_status['reason'] ) {
+						$schema_desc  = sprintf(
+							/* translators: %s: name of the detected SEO plugin */
+							__( 'Paused: %s is active, and merging into it is not supported yet, so arosis adds no schema to avoid conflicting business details.', 'arosis-visibility' ),
+							$schema_status['plugin']
+						);
+						$schema_badge = $this->badge( 'pending', __( 'Paused', 'arosis-visibility' ) );
 					} elseif ( 'disabled' === $schema_status['reason'] ) {
 						$schema_desc  = __( 'Turned off in settings below.', 'arosis-visibility' );
 						$schema_badge = $this->badge( 'off', __( 'Disabled', 'arosis-visibility' ) );
