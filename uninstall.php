@@ -16,6 +16,7 @@ $arosis_options = array(
 	'arosis_last_sync',
 	'arosis_last_content_sync',
 	'arosis_site_verification_token',
+	'arosis_site_verification_pending',
 	'arosis_schema_enabled',
 	'arosis_account_inactive',
 	'arosis_kb_unpublished',

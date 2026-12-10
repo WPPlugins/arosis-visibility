@@ -18,6 +18,56 @@ class AROSVI_Api_Client {
 	const OPTION_INACTIVE          = 'arosis_account_inactive';
 	const OPTION_KB_UNPUBLISHED    = 'arosis_kb_unpublished';
 
+	/** 1.1.10: responses larger than this are cut off (and then fail to parse), never stored. */
+	const MAX_RESPONSE_BYTES = 1048576;
+	/** 1.1.10: at most this many approved drafts become WordPress draft pages per sync. */
+	const MAX_DRAFTS_PER_SYNC = 20;
+	/** 1.1.10: the only top-level Knowledge Base keys kept in the cache; anything else is dropped. */
+	const KB_KEYS = array( 'status', 'name', 'nap', 'hours', 'services', 'faq', 'comparisonPoints', 'certifications', 'serviceAreas' );
+
+	/**
+	 * Request arguments for every call to arosis (1.1.10): redirects are never
+	 * followed (so the API key is never sent to another URL) and responses are
+	 * capped at MAX_RESPONSE_BYTES.
+	 *
+	 * @param array $args wp_remote_* arguments.
+	 * @return array
+	 */
+	public static function http_args( array $args ) {
+		$args['redirection']         = 0;
+		$args['limit_response_size'] = self::MAX_RESPONSE_BYTES;
+		return $args;
+	}
+
+	/**
+	 * Only the listed top-level keys of a decoded response (1.1.10).
+	 *
+	 * @param array $body Decoded JSON object.
+	 * @param array $keys Keys to keep.
+	 * @return array
+	 */
+	public static function only_keys( array $body, array $keys ) {
+		return array_intersect_key( $body, array_flip( $keys ) );
+	}
+
+	/**
+	 * The error to show for a non-200 answer. A redirect is never followed (1.1.10).
+	 *
+	 * @param int   $code HTTP status.
+	 * @param mixed $body Decoded body.
+	 * @return string
+	 */
+	public static function status_message( $code, $body ) {
+		if ( $code >= 300 && $code < 400 ) {
+			return __( 'arosis API answered with a redirect, which this plugin does not follow.', 'arosis-visibility' );
+		}
+		if ( is_array( $body ) && ! empty( $body['error'] ) && is_string( $body['error'] ) ) {
+			return $body['error'];
+		}
+		/* translators: %d: HTTP status code */
+		return sprintf( __( 'arosis API returned status %d.', 'arosis-visibility' ), $code );
+	}
+
 	public function __construct() {
 		add_action( 'wp_ajax_arosvi_test_connection', array( $this, 'ajax_test_connection' ) );
 		add_action( 'wp_ajax_arosvi_sync_now', array( $this, 'ajax_sync_now' ) );
@@ -183,13 +233,13 @@ class AROSVI_Api_Client {
 
 		$response = wp_remote_get(
 			AROSIS_API_BASE_URL . '/knowledge-base',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $api_key,
 					'Accept'        => 'application/json',
 				),
 				'timeout' => 15,
-			)
+			) )
 		);
 
 		if ( is_wp_error( $response ) ) {
@@ -221,11 +271,7 @@ class AROSVI_Api_Client {
 		}
 
 		if ( 200 !== $code ) {
-			$message = is_array( $body ) && ! empty( $body['error'] )
-				? $body['error']
-				:
-					/* translators: %d: HTTP status code */
-					sprintf( __( 'arosis API returned status %d.', 'arosis-visibility' ), $code );
+			$message = self::status_message( $code, $body );
 			$this->record_result( 'error', $message );
 			$this->report_sync_status( 'error', $message );
 			return;
@@ -239,7 +285,7 @@ class AROSVI_Api_Client {
 		}
 
 		self::set_account_state( 'ok' );
-		update_option( self::OPTION_KB_CACHE, self::clean_kb( $body ), false );
+		update_option( self::OPTION_KB_CACHE, self::clean_kb( self::only_keys( $body, self::KB_KEYS ) ), false );
 		$this->record_result( 'verified', '' );
 		$this->report_sync_status( 'verified', '' );
 
@@ -267,13 +313,13 @@ class AROSVI_Api_Client {
 	private function sync_content_drafts( $api_key ) {
 		$response = wp_remote_get(
 			AROSIS_API_BASE_URL . '/content-drafts',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $api_key,
 					'Accept'        => 'application/json',
 				),
 				'timeout' => 15,
-			)
+			) )
 		);
 
 		if ( is_wp_error( $response ) ) {
@@ -283,7 +329,9 @@ class AROSVI_Api_Client {
 
 		$code = wp_remote_retrieve_response_code( $response );
 		if ( 200 !== $code ) {
-			$message =
+			$message = $code >= 300 && $code < 400
+				? self::status_message( $code, null )
+				:
 				/* translators: %d: HTTP status code */
 				sprintf( __( 'arosis content-drafts API returned status %d.', 'arosis-visibility' ), $code );
 			$this->record_content_result( 'error', $message );
@@ -296,9 +344,11 @@ class AROSVI_Api_Client {
 			return;
 		}
 
-		update_option( self::OPTION_CONTENT_CACHE, $body['drafts'], false );
+		// 1.1.10: at most MAX_DRAFTS_PER_SYNC drafts per sync; the rest come on later syncs.
+		$drafts = array_slice( array_values( $body['drafts'] ), 0, self::MAX_DRAFTS_PER_SYNC );
+		update_option( self::OPTION_CONTENT_CACHE, $drafts, false );
 
-		if ( empty( $body['drafts'] ) ) {
+		if ( empty( $drafts ) ) {
 			$this->record_content_result( 'verified', __( 'No approved drafts to publish.', 'arosis-visibility' ) );
 			$this->report_managed_pages( $api_key );
 			return;
@@ -309,8 +359,8 @@ class AROSVI_Api_Client {
 			return;
 		}
 
-		$published = ( new AROSVI_Content_Drafts() )->publish_approved_drafts( $body['drafts'] );
-		$failed_count = count( $body['drafts'] ) - count( $published );
+		$published = ( new AROSVI_Content_Drafts() )->publish_approved_drafts( $drafts );
+		$failed_count = count( $drafts ) - count( $published );
 
 		if ( $failed_count > 0 ) {
 			$this->record_content_result(
@@ -319,7 +369,7 @@ class AROSVI_Api_Client {
 					/* translators: 1: number of drafts that failed to publish, 2: total number of approved drafts */
 					__( '%1$d of %2$d draft(s) failed to publish as WordPress pages.', 'arosis-visibility' ),
 					$failed_count,
-					count( $body['drafts'] )
+					count( $drafts )
 				)
 			);
 		} else {
@@ -367,14 +417,14 @@ class AROSVI_Api_Client {
 	public static function report_content_drafts_status( $api_key, $published ) {
 		wp_remote_post(
 			AROSIS_API_BASE_URL . '/content-drafts/sync-status',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $api_key,
 					'Content-Type'  => 'application/json',
 				),
 				'timeout' => 10,
 				'body'    => wp_json_encode( array( 'published' => $published ) ),
-			)
+			) )
 		);
 	}
 
@@ -385,13 +435,13 @@ class AROSVI_Api_Client {
 	public function test_connection( $api_key ) {
 		$response = wp_remote_get(
 			AROSIS_API_BASE_URL . '/knowledge-base',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $api_key,
 					'Accept'        => 'application/json',
 				),
 				'timeout' => 15,
-			)
+			) )
 		);
 
 		if ( is_wp_error( $response ) ) {
@@ -428,11 +478,7 @@ class AROSVI_Api_Client {
 		}
 
 		if ( 200 !== $code ) {
-			$message = is_array( $body ) && ! empty( $body['error'] )
-				? $body['error']
-				:
-					/* translators: %d: HTTP status code */
-					sprintf( __( 'Unexpected response (status %d).', 'arosis-visibility' ), $code );
+			$message = self::status_message( $code, $body );
 			return array( 'ok' => false, 'message' => $message );
 		}
 
@@ -451,7 +497,7 @@ class AROSVI_Api_Client {
 
 		wp_remote_post(
 			AROSIS_API_BASE_URL . '/sync-status',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array(
 					'Authorization' => 'Bearer ' . $api_key,
 					'Content-Type'  => 'application/json',
@@ -466,7 +512,7 @@ class AROSVI_Api_Client {
 						'plugin_version' => AROSIS_VISIBILITY_VERSION,
 					)
 				),
-			)
+			) )
 		);
 	}
 

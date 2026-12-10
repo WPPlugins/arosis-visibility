@@ -3,7 +3,7 @@
  * Plugin Name: Arosis Visibility
  * Plugin URI: https://arosis.ai/setup-guide/wordpress
  * Description: Keeps your business information accurate and visible to AI search tools. Automatically syncs with your Arosis dashboard — no technical knowledge required.
- * Version: 1.1.9
+ * Version: 1.1.10
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Arosis
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AROSIS_VISIBILITY_VERSION', '1.1.9' );
+define( 'AROSIS_VISIBILITY_VERSION', '1.1.10' );
 define( 'AROSIS_VISIBILITY_FILE', __FILE__ );
 define( 'AROSIS_VISIBILITY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AROSIS_VISIBILITY_URL', plugin_dir_url( __FILE__ ) );

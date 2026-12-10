@@ -98,7 +98,7 @@ class AROSVI_Connect {
 
 		$response = wp_remote_post(
 			AROSIS_API_BASE_URL . '/connect/exchange',
-			array(
+			AROSVI_Api_Client::http_args( array(
 				'headers' => array( 'Content-Type' => 'application/json' ),
 				'timeout' => 15,
 				'body'    => wp_json_encode(
@@ -107,7 +107,7 @@ class AROSVI_Connect {
 						'site_url' => home_url(),
 					)
 				),
-			)
+			) )
 		);
 
 		$body = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );

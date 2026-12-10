@@ -4,7 +4,7 @@ Tags: ai search, local business, schema, llms.txt, structured data
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.9
+Stable tag: 1.1.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -25,9 +25,9 @@ Once connected, it keeps the business details on your site accurate and machine-
 Features:
 
 * One-click "Connect to arosis" — no key to copy
-* Adds your business details as structured data (JSON-LD) for AI search tools and search engines
-* Serves an AI-readable summary of your business at /llms.txt
-* Allows the major AI answer-engine crawlers in your robots.txt
+* Adds your business details as structured data (JSON-LD), which helps search engines understand them
+* Serves a plain summary of your business at /llms.txt that some AI tools can read
+* Allows AI crawlers in your robots.txt, including ones that may use your site for AI training (GPTBot, Google-Extended). Deactivating the plugin removes these rules
 * Optional FAQ and quick-facts blocks via shortcodes
 * Automatic daily sync, plus an on-demand "Sync Now"
 * Keeps working from your last synced details if arosis is briefly unreachable
@@ -88,6 +88,12 @@ No. With Yoast SEO, Rank Math or All in One SEO active, your business details, s
 
 == Changelog ==
 
+= 1.1.10 =
+* Security: a Google site-verification tag from arosis is added to your site only after a site administrator approves it in wp-admin. A tag already on your site stays as it is.
+* Security: the plugin never follows a redirect when it talks to arosis, so your site's arosis key is only ever sent to arosis.ai.
+* Security: answers from arosis larger than 1 MB are refused, and only the business-detail fields the plugin uses are stored.
+* At most 20 approved drafts are saved as WordPress draft pages per sync; any others follow on the next sync.
+
 = 1.1.9 =
 * New: with Yoast SEO, Rank Math or All in One SEO active, your Knowledge Base business details, services and FAQ are merged into that plugin's structured data instead of being left out. One graph per page, one business entry (the SEO plugin's, filled in from your Knowledge Base), and no second FAQ where the SEO plugin already prints one.
 * New: pages created from approved arosis drafts join the same graph.
@@ -141,6 +147,9 @@ No. With Yoast SEO, Rank Math or All in One SEO active, your business details, s
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.10 =
+Security hardening: new Search Console verification tags need an administrator's approval, and the plugin no longer follows redirects. Recommended for all sites.
 
 = 1.1.9 =
 Your business details now reach your site's structured data when Yoast SEO, Rank Math or All in One SEO is active.
